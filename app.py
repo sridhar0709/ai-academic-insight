@@ -1,78 +1,28 @@
+from pathlib import Path
 import streamlit as st
 import pandas as pd
 
-# Page config
-st.set_page_config(
-    page_title="AI Academic Insight Dashboard",
-    layout="wide"
-)
-
-st.title("📊 AI Academic Insight Dashboard for Faculty")
-
-# Load data
-df = pd.read_csv("phase2_ai_output.csv")
-
-# Sidebar filters
-st.sidebar.header("Filters")
-selected_class = st.sidebar.selectbox(
-    "Select Class",
-    df["class"].unique()
-)
-
-filtered_df = df[df["class"] == selected_class]
-
-# KPIs
-st.subheader("📌 Class Overview")
-
-col1, col2, col3 = st.columns(3)
-
-col1.metric(
-    "Average Attendance",
-    f"{filtered_df['attendance_pct'].mean():.1f}%"
-)
-
-col2.metric(
-    "At Risk Students",
-    filtered_df[filtered_df["ai_prediction"] == "At Risk"].shape[0]
-)
-
-col3.metric(
-    "Total Students",
-    filtered_df["student_id"].nunique()
-)
-
-# Risk table
-st.subheader("⚠️ Students Needing Attention")
-
-risk_df = filtered_df[filtered_df["ai_prediction"] != "Safe"]
-
-st.dataframe(
-    risk_df[[
-        "student_name",
-        "ai_prediction",
-        "risk_reason"
-    ]]
-)
-
-# Student drill-down
-st.subheader("🔍 Student Detail View")
-
-student = st.selectbox(
-    "Select Student",
-    filtered_df["student_name"].unique()
-)
-
-student_data = filtered_df[
-    filtered_df["student_name"] == student
-]
-
-st.write(
-    student_data[[
-        "attendance_pct",
-        "internal_1",
-        "internal_2",
-        "assignment_delay",
-        "ai_prediction",
-        "risk_reason"
-    ]]
-)
+st.set_page_config(page_title="Academic insight", layout="wide")
+st.title("Class overview")
+st.caption("Review attendance and coursework with faculty. Flags are prompts for review only.")
+df = pd.read_csv(Path(__file__).with_name("phase2_ai_output.csv"),dtype={"student_id":str})
+if df.empty:
+    st.warning("No records to display.")
+    st.stop()
+subset=df
+for field in ("class","semester","subject"):
+    values=subset[field].dropna().unique()
+    if not len(values):
+        st.warning("No valid "+field+" values for this selection.")
+        st.stop()
+    subset=subset[subset[field]==st.sidebar.selectbox(field.title(),values)]
+a,b,c=st.columns(3)
+a.metric("Average attendance",f"{subset.attendance_pct.mean():.1f}%")
+b.metric("At risk",subset.loc[subset.ai_prediction=="At Risk","student_id"].nunique())
+c.metric("Students",subset.student_id.nunique())
+st.subheader("Records for review")
+st.dataframe(subset.loc[subset.ai_prediction!="Safe",["student_id","student_name","ai_prediction","risk_reason"]],hide_index=True)
+ids=subset.dropna(subset=["student_id"]).drop_duplicates("student_id").set_index("student_id")
+if not ids.empty:
+    selected=st.selectbox("Student",ids.index.tolist(),format_func=lambda i:f"{ids.loc[i,'student_name']} ({i})")
+    st.dataframe(subset.loc[subset.student_id==selected,["attendance_pct","internal_1","internal_2","assignment_delay","ai_prediction","risk_reason"]],hide_index=True)
